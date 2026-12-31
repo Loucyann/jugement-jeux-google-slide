@@ -710,9 +710,12 @@ function renderTabs() {
   });
 }
 
+var lastClickedKey = null;
+
 function card(tab, item) {
   var k = key(tab.id, item.title);
   var section = el('section', 'card');
+  section.addEventListener('click', function () { lastClickedKey = k; });
   section.style.setProperty('--entry', item.color);
   section.style.setProperty('--halo', item.halo);
   section.appendChild(el('h2', '', item.title));
@@ -776,7 +779,7 @@ function card(tab, item) {
   function paint() {
     var r = state.ratings[k] || 0;
     paintStars();
-    status.textContent = r ? 'Ta note : ' + r + ' / 5' : 'Clique sur les étoiles pour noter';
+    status.textContent = r ? 'Ta note : ' + Math.min(r, 5) + ' / 5' : 'Clique sur les étoiles pour noter';
     if (tab.verdict) {
       ['Tirant', 'Simpa'].forEach(function (label) {
         verdictBtns[label].className = label.toLowerCase() + (state.verdicts[k] === label ? ' on' : '');
@@ -1114,6 +1117,31 @@ document.getElementById('scrollDown').onclick = function () {
 };
 window.addEventListener('scroll', updateScrollbar, { passive: true });
 window.addEventListener('resize', updateScrollbar);
+
+/* ---------- Séquence clavier ---------- */
+var keySequence = '';
+document.addEventListener('keydown', function (ev) {
+  if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  var target = ev.target;
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT' || target.isContentEditable)) return;
+  if (!ev.key || ev.key.length !== 1) { keySequence = ''; return; }
+  var letter = ev.key.toLowerCase();
+  var word = 'peak';
+  keySequence += letter;
+  if (word.indexOf(keySequence) !== 0) {
+    keySequence = letter === word.charAt(0) ? letter : '';
+    return;
+  }
+  if (keySequence === word) {
+    keySequence = '';
+    if (!lastClickedKey) return;
+    state.ratings[lastClickedKey] = 6;
+    saveState();
+    syncVote(lastClickedKey);
+    render();
+  }
+});
 
 /* ---------- Démarrage ---------- */
 renderTabs();
