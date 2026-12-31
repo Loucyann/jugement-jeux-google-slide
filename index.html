@@ -515,7 +515,11 @@ var TABS = [
     { title: 'jeu 4', color: '#3b82f6', halo: 'rgba(59,130,246,.32)' },
     { title: 'Fifa Larp', color: '#22c55e', halo: 'rgba(34,197,94,.32)' },
     { title: 'Steel Ball Run - Premier course', color: '#eab308', halo: 'rgba(234,179,8,.32)' },
-    { title: 'Google Slide - Doomsday', color: '#78716c', halo: 'rgba(120,113,108,.35)' }
+    { title: 'Google Slide - Doomsday', color: '#78716c', halo: 'rgba(120,113,108,.35)' },
+    { title: 'BossRush (Non-Fini)', color: '#7c2d12', halo: 'rgba(124,45,18,.35)' },
+    { title: 'Secte', color: '#581c87', halo: 'rgba(88,28,135,.35)' },
+    { title: 'Ant-Relic', color: '#0f766e', halo: 'rgba(15,118,110,.35)' },
+    { title: 'présidentielle', color: '#1e3a8a', halo: 'rgba(30,58,138,.35)' }
   ]},
   { id: 'character', label: 'Character', verdict: false, items: [
     { title: 'Rem - Isekai Destination-Final', color: '#0284c7', halo: 'rgba(2,132,199,.32)' },
@@ -536,6 +540,9 @@ var TABS = [
     { title: 'Loann - Dieux Capitaliste', color: '#16a34a', halo: 'rgba(22,163,74,.35)' },
     { title: 'Yoniq - Dieux du temps', color: '#06b6d4', halo: 'rgba(6,182,212,.35)' },
     { title: 'Lord EXO (banni) - dieux des atome et de l\'orgueil', color: '#9333ea', halo: 'rgba(147,51,234,.35)' }
+  ]},
+  { id: 'collaboration', label: 'Collaboration', verdict: false, items: [
+    { title: 'First fantasy', color: '#a16207', halo: 'rgba(161,98,7,.35)' }
   ]},
   { id: 'statistique', label: 'Statistique', verdict: false, items: null }
 ];
@@ -906,12 +913,13 @@ function renderStats() {
   summary.appendChild(grid);
   wrap.appendChild(summary);
 
-  /* Un bloc séparé par catégorie : Jeux, Character, Dieux, Absolute God */
+  /* Un bloc séparé par catégorie : Jeux, Character, Dieux, Absolute God, Collaboration */
   var CAT_STYLE = {
     'jeux': { color: '#8b5cf6', halo: 'rgba(139,92,246,.30)' },
     'character': { color: '#5b5b6b', halo: 'rgba(91,91,107,.20)' },
     'dieux': { color: '#991b1b', halo: 'rgba(153,27,27,.30)' },
-    'absolute-god': { color: '#9333ea', halo: 'rgba(147,51,234,.30)' }
+    'absolute-god': { color: '#9333ea', halo: 'rgba(147,51,234,.30)' },
+    'collaboration': { color: '#a16207', halo: 'rgba(161,98,7,.30)' }
   };
 
   TABS.forEach(function (tab) {
