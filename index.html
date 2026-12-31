@@ -402,6 +402,12 @@
     font-size: 14px;
     color: var(--dim);
   }
+
+  .category-card { border: 2px solid var(--cat-border, var(--border)); box-shadow: 0 0 32px var(--cat-halo, transparent); }
+  .category-card h2 { color: var(--cat, var(--text)); }
+  .category-card .summary-grid { margin-top: 20px; }
+  .category-card h3 { margin-top: 24px; text-align: center; font-size: 20px; font-weight: 700; }
+  .cat-empty { margin-top: 20px; text-align: center; font-size: 16px; color: var(--dim); }
   .lock-btn-wrap { text-align: center; }
   .lock-btn {
     margin-top: 24px;
@@ -716,14 +722,10 @@ function renderStats() {
   var entries = allEntries();
   var rated = entries.filter(function (e) { return e.rating > 0; });
   var sum = rated.reduce(function (s, e) { return s + e.rating; }, 0);
-  var gods = entries.filter(function (e) { return e.tab.verdict; });
-  var tirant = gods.filter(function (e) { return e.verdict === 'Tirant'; }).length;
-  var simpa = gods.filter(function (e) { return e.verdict === 'Simpa'; }).length;
-  var unjudged = gods.length - tirant - simpa;
 
   var wrap = el('div', 'stats-open');
 
-  /* Carte résumé */
+  /* Carte résumé général */
   var summary = el('section', 'stats-card');
   summary.appendChild(el('h2', '', 'Statistique'));
   var grid = el('div', 'summary-grid');
@@ -746,84 +748,123 @@ function renderStats() {
   countBox.appendChild(el('div', 'label', 'Entrées notées'));
   grid.appendChild(countBox);
   summary.appendChild(grid);
-
-  summary.appendChild(el('h3', '', 'Note moyenne par onglet'));
-  var tabGrid = el('div', 'tab-grid');
-  TABS.forEach(function (tab) {
-    if (!tab.items || tab.items.length === 0) return;
-    var tabRated = entries.filter(function (e) { return e.tab === tab && e.rating > 0; });
-    var tabSum = tabRated.reduce(function (s, e) { return s + e.rating; }, 0);
-    var box = el('div', 'tab-box');
-    box.appendChild(el('div', 'avg', fmtAvg(tabSum, tabRated.length)));
-    box.appendChild(el('div', 'name', tab.label));
-    box.appendChild(el('div', 'rated', tabRated.length + ' / ' + tab.items.length + ' notés'));
-    tabGrid.appendChild(box);
-  });
-  summary.appendChild(tabGrid);
-
-  summary.appendChild(el('h3', '', 'Tirant ou Simpa'));
-  var verdictGrid = el('div', 'verdict-grid');
-  [['Tirant', tirant], ['Simpa', simpa]].forEach(function (pair) {
-    var box = el('div', 'verdict-box ' + pair[0].toLowerCase());
-    box.appendChild(el('div', 'count', String(pair[1])));
-    box.appendChild(el('div', 'label', pair[0]));
-    verdictGrid.appendChild(box);
-  });
-  summary.appendChild(verdictGrid);
-  summary.appendChild(el('p', 'unjudged',
-    unjudged > 0
-      ? unjudged + ' dieu(x) pas encore jugé(s).'
-      : 'Tous les dieux ont été jugés.'));
   wrap.appendChild(summary);
 
-  /* Carte classement */
-  var ranking = el('section', 'ranking-card');
-  ranking.appendChild(el('h2', '', 'Classement'));
-  var sorted = entries.slice().sort(function (a, b) {
-    var ar = a.rating > 0, br = b.rating > 0;
-    if (ar && br && a.rating !== b.rating) return b.rating - a.rating;
-    if (ar !== br) return ar ? -1 : 1;
-    return a.order - b.order;
-  });
-  var list = el('ol', 'ranking-list');
-  var ratedRank = 0;
-  sorted.forEach(function (entry, idx) {
-    var row = el('li', 'ranking-row');
-    var badgeClass = 'rank-badge';
-    if (entry.rating > 0) {
-      ratedRank++;
-      if (ratedRank <= 3) badgeClass += ' r' + ratedRank;
-    }
-    row.appendChild(el('span', badgeClass, String(idx + 1)));
+  /* Un bloc séparé par catégorie : Jeux, Character, Dieux, Absolute God */
+  var CAT_STYLE = {
+    'jeux': { color: '#8b5cf6', halo: 'rgba(139,92,246,.30)' },
+    'character': { color: '#5b5b6b', halo: 'rgba(91,91,107,.20)' },
+    'dieux': { color: '#991b1b', halo: 'rgba(153,27,27,.30)' },
+    'absolute-god': { color: '#9333ea', halo: 'rgba(147,51,234,.30)' }
+  };
 
-    var middle = el('div', 'rank-middle');
-    var name = el('div', 'rank-name', entry.item.title);
-    name.style.setProperty('--entry', entry.item.color);
-    middle.appendChild(name);
-    var cat = el('div', 'rank-cat');
-    cat.appendChild(document.createTextNode(entry.tab.label));
-    if (entry.verdict) {
-      cat.appendChild(document.createTextNode(' · '));
-      cat.appendChild(el('span', 'v-' + entry.verdict.toLowerCase(), entry.verdict));
-    }
-    middle.appendChild(cat);
-    row.appendChild(middle);
+  TABS.forEach(function (tab) {
+    if (!tab.items) return; /* Statistique exclue */
+    var catEntries = entries.filter(function (e) { return e.tab === tab; });
+    var catRated = catEntries.filter(function (e) { return e.rating > 0; });
+    var catSum = catRated.reduce(function (s, e) { return s + e.rating; }, 0);
 
-    var right = el('div', 'rank-right');
-    if (entry.rating > 0) {
-      var starsLine = el('div', 'rank-stars');
-      for (var i = 1; i <= 5; i++) {
-        starsLine.appendChild(el('span', i <= entry.rating ? 'on' : 'off', i <= entry.rating ? '★' : '☆'));
-      }
-      right.appendChild(starsLine);
-      right.appendChild(el('div', 'rank-score', entry.rating + ' / 5'));
+    var cardEl = el('section', 'ranking-card category-card');
+    var style = CAT_STYLE[tab.id];
+    if (style) {
+      cardEl.style.setProperty('--cat', style.color);
+      cardEl.style.setProperty('--cat-border', style.color);
+      cardEl.style.setProperty('--cat-halo', style.halo);
+    }
+    cardEl.appendChild(el('h2', '', tab.label));
+
+    var catGrid = el('div', 'summary-grid');
+    var catAvgBox = el('div', 'summary-box');
+    var catAvgBig = el('div', 'big avg');
+    if (catRated.length) {
+      catAvgBig.appendChild(document.createTextNode(fmtAvg(catSum, catRated.length)));
+      catAvgBig.appendChild(el('span', 'small', ' / 5'));
     } else {
-      right.appendChild(el('div', 'rank-unrated', 'Pas encore noté'));
+      catAvgBig.textContent = '—';
     }
-    row.appendChild(right);
-    list.appendChild(row);
+    catAvgBox.appendChild(catAvgBig);
+    catAvgBox.appendChild(el('div', 'label', 'Moyenne ' + tab.label));
+    catGrid.appendChild(catAvgBox);
+    var catCountBox = el('div', 'summary-box');
+    var catCountBig = el('div', 'big count');
+    catCountBig.appendChild(document.createTextNode(String(catRated.length)));
+    catCountBig.appendChild(el('span', 'small', ' / ' + catEntries.length));
+    catCountBox.appendChild(catCountBig);
+    catCountBox.appendChild(el('div', 'label', 'Entrées notées'));
+    catGrid.appendChild(catCountBox);
+    cardEl.appendChild(catGrid);
+
+    if (tab.items.length === 0) {
+      cardEl.appendChild(el('p', 'cat-empty', 'Aucun personnage pour l\'instant.'));
+      wrap.appendChild(cardEl);
+      return;
+    }
+
+    if (tab.verdict) {
+      var tirant = catEntries.filter(function (e) { return e.verdict === 'Tirant'; }).length;
+      var simpa = catEntries.filter(function (e) { return e.verdict === 'Simpa'; }).length;
+      var unjudged = catEntries.length - tirant - simpa;
+      cardEl.appendChild(el('h3', '', 'Tirant ou Simpa'));
+      var verdictGrid = el('div', 'verdict-grid');
+      [['Tirant', tirant], ['Simpa', simpa]].forEach(function (pair) {
+        var box = el('div', 'verdict-box ' + pair[0].toLowerCase());
+        box.appendChild(el('div', 'count', String(pair[1])));
+        box.appendChild(el('div', 'label', pair[0]));
+        verdictGrid.appendChild(box);
+      });
+      cardEl.appendChild(verdictGrid);
+      cardEl.appendChild(el('p', 'unjudged',
+        unjudged > 0
+          ? unjudged + ' pas encore jugé(s) dans ' + tab.label + '.'
+          : 'Tous jugés dans ' + tab.label + '.'));
+    }
+
+    cardEl.appendChild(el('h3', '', 'Classement ' + tab.label));
+    var sorted = catEntries.slice().sort(function (a, b) {
+      var ar = a.rating > 0, br = b.rating > 0;
+      if (ar && br && a.rating !== b.rating) return b.rating - a.rating;
+      if (ar !== br) return ar ? -1 : 1;
+      return a.order - b.order;
+    });
+    var list = el('ol', 'ranking-list');
+    var ratedRank = 0;
+    sorted.forEach(function (entry, idx) {
+      var row = el('li', 'ranking-row');
+      var badgeClass = 'rank-badge';
+      if (entry.rating > 0) {
+        ratedRank++;
+        if (ratedRank <= 3) badgeClass += ' r' + ratedRank;
+      }
+      row.appendChild(el('span', badgeClass, String(idx + 1)));
+
+      var middle = el('div', 'rank-middle');
+      var name = el('div', 'rank-name', entry.item.title);
+      name.style.setProperty('--entry', entry.item.color);
+      middle.appendChild(name);
+      if (entry.verdict) {
+        var cat = el('div', 'rank-cat');
+        cat.appendChild(el('span', 'v-' + entry.verdict.toLowerCase(), entry.verdict));
+        middle.appendChild(cat);
+      }
+      row.appendChild(middle);
+
+      var right = el('div', 'rank-right');
+      if (entry.rating > 0) {
+        var starsLine = el('div', 'rank-stars');
+        for (var i = 1; i <= 5; i++) {
+          starsLine.appendChild(el('span', i <= entry.rating ? 'on' : 'off', i <= entry.rating ? '★' : '☆'));
+        }
+        right.appendChild(starsLine);
+        right.appendChild(el('div', 'rank-score', entry.rating + ' / 5'));
+      } else {
+        right.appendChild(el('div', 'rank-unrated', 'Pas encore noté'));
+      }
+      row.appendChild(right);
+      list.appendChild(row);
+    });
+    cardEl.appendChild(list);
+    wrap.appendChild(cardEl);
   });
-  ranking.appendChild(list);
 
   var lockWrap = el('div', 'lock-btn-wrap');
   var lockBtn = el('button', 'lock-btn', 'Verrouiller');
@@ -832,8 +873,7 @@ function renderStats() {
     render();
   };
   lockWrap.appendChild(lockBtn);
-  ranking.appendChild(lockWrap);
-  wrap.appendChild(ranking);
+  wrap.appendChild(lockWrap);
 
   app.appendChild(wrap);
 }
