@@ -541,6 +541,41 @@ var TABS = [
 var SECRET_CODE = 'falhon27';
 var STORE_KEY = 'jugement-jeux-google-slide-v1';
 
+/* ---------- Sauvegarde en ligne (Supabase) ---------- */
+var SUPABASE_URL = 'https://koqrfquoigozdwrhohon.supabase.co';
+var SUPABASE_KEY = 'sb_publishable_k6gkEfmEaabTl-jLZRpRWQ_mrN7R3tl';
+var VOTES_ENDPOINT = SUPABASE_URL + '/rest/v1/jugement_votes';
+var VOTER_KEY = 'jugement-voter-id';
+var DIRTY_KEY = 'jugement-votes-dirty';
+
+function getVoterId() {
+  try {
+    var existing = localStorage.getItem(VOTER_KEY);
+    if (existing) return existing;
+  } catch (e) {}
+  var id;
+  if (window.crypto && crypto.randomUUID) id = crypto.randomUUID();
+  else id = 'v-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+  try { localStorage.setItem(VOTER_KEY, id); } catch (e) {}
+  return id;
+}
+var voterId = getVoterId();
+var serverVotes = null; /* null = pas encore chargé ou hors ligne */
+
+function loadDirty() {
+  try { return JSON.parse(localStorage.getItem(DIRTY_KEY) || '[]'); } catch (e) { return []; }
+}
+function saveDirty(list) {
+  try { localStorage.setItem(DIRTY_KEY, JSON.stringify(list)); } catch (e) {}
+}
+function markDirty(entryId) {
+  var list = loadDirty();
+  if (list.indexOf(entryId) === -1) { list.push(entryId); saveDirty(list); }
+}
+function clearDirty(entryIds) {
+  saveDirty(loadDirty().filter(function (id) { return entryIds.indexOf(id) === -1; }));
+}
+
 /* ---------- Sauvegarde locale ---------- */
 function loadState() {
   try {
@@ -557,6 +592,89 @@ function saveState() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
 }
 function key(tabId, title) { return tabId + '::' + title; }
+
+function votePayload(entryId) {
+  return {
+    voter_id: voterId,
+    entry_id: entryId,
+    rating: state.ratings[entryId] || null,
+    verdict: state.verdicts[entryId] ? state.verdicts[entryId].toLowerCase() : null,
+    updated_at: new Date().toISOString()
+  };
+}
+function upsertVotes(entryIds) {
+  if (!entryIds.length) return Promise.resolve(true);
+  return fetch(VOTES_ENDPOINT, {
+    method: 'POST',
+    headers: {
+      'apikey': SUPABASE_KEY,
+      'Content-Type': 'application/json',
+      'Prefer': 'resolution=merge-duplicates,return=minimal'
+    },
+    body: JSON.stringify(entryIds.map(votePayload))
+  }).then(function (res) {
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    clearDirty(entryIds);
+    if (serverVotes) {
+      entryIds.forEach(function (entryId) {
+        var payload = votePayload(entryId);
+        var found = null;
+        serverVotes.forEach(function (row) {
+          if (row.voter_id === voterId && row.entry_id === entryId) found = row;
+        });
+        if (found) { found.rating = payload.rating; found.verdict = payload.verdict; }
+        else serverVotes.push(payload);
+      });
+    }
+    return true;
+  }).catch(function () {
+    return false; /* hors ligne : les entrées restent marquées à renvoyer */
+  });
+}
+function syncVote(entryId) {
+  markDirty(entryId);
+  upsertVotes([entryId]);
+}
+function loadServerVotes() {
+  fetch(VOTES_ENDPOINT + '?select=voter_id,entry_id,rating,verdict', {
+    headers: { 'apikey': SUPABASE_KEY }
+  }).then(function (res) {
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }).then(function (rows) {
+    serverVotes = rows;
+    var dirty = loadDirty();
+    var mine = {};
+    rows.forEach(function (row) {
+      if (row.voter_id === voterId) mine[row.entry_id] = row;
+    });
+    var toSend = [];
+    TABS.forEach(function (tab) {
+      if (!tab.items) return;
+      tab.items.forEach(function (item) {
+        var k = key(tab.id, item.title);
+        var hasLocal = !!state.ratings[k] || !!state.verdicts[k];
+        if (dirty.indexOf(k) !== -1) {
+          toSend.push(k); /* changement local pas encore envoyé : il gagne */
+        } else if (mine[k]) {
+          /* Le serveur fait foi pour mes choix */
+          if (mine[k].rating) state.ratings[k] = mine[k].rating; else delete state.ratings[k];
+          if (mine[k].verdict) state.verdicts[k] = mine[k].verdict === 'tirant' ? 'Tirant' : 'Simpa';
+          else delete state.verdicts[k];
+        } else if (hasLocal) {
+          toSend.push(k); /* migration douce des anciennes notes locales */
+        }
+      });
+    });
+    saveState();
+    if (toSend.length) upsertVotes(toSend);
+    var statsLocked = currentTab === 'statistique' &&
+      !(function () { try { return sessionStorage.getItem('stats-unlocked') === '1'; } catch (e) { return false; } })();
+    if (!statsLocked) render();
+  }).catch(function () {
+    serverVotes = null; /* repli sur les notes locales */
+  });
+}
 function el(tag, className, text) {
   var e = document.createElement(tag);
   if (className) e.className = className;
@@ -603,6 +721,7 @@ function card(tab, item) {
         state.ratings[k] = n;
         saveState();
         paint();
+        syncVote(k);
       };
       starBtns.push(b);
       stars.appendChild(b);
@@ -626,6 +745,7 @@ function card(tab, item) {
         else state.verdicts[k] = label;
         saveState();
         paint();
+        syncVote(k);
       };
       verdictBtns[label] = b;
       row.appendChild(b);
@@ -660,17 +780,48 @@ function card(tab, item) {
   return section;
 }
 
+function effectiveVotes() {
+  /* Tous les votes serveur, avec mes choix locaux par-dessus (envoi en attente inclus).
+     Hors ligne : seulement mes notes locales. */
+  var byKey = {};
+  if (serverVotes) {
+    serverVotes.forEach(function (row) { byKey[row.voter_id + '|' + row.entry_id] = row; });
+  }
+  TABS.forEach(function (tab) {
+    if (!tab.items) return;
+    tab.items.forEach(function (item) {
+      var k = key(tab.id, item.title);
+      if (state.ratings[k] || state.verdicts[k] || byKey[voterId + '|' + k]) {
+        byKey[voterId + '|' + k] = votePayload(k);
+      }
+    });
+  });
+  return Object.keys(byKey).map(function (id) { return byKey[id]; });
+}
 function allEntries() {
+  var votes = effectiveVotes();
   var entries = [];
   TABS.forEach(function (tab) {
     if (!tab.items) return;
     tab.items.forEach(function (item) {
       var k = key(tab.id, item.title);
+      var ratings = [];
+      var tirant = 0, simpa = 0;
+      votes.forEach(function (row) {
+        if (row.entry_id !== k) return;
+        if (row.rating) ratings.push(row.rating);
+        if (row.verdict === 'tirant') tirant++;
+        if (row.verdict === 'simpa') simpa++;
+      });
+      var sum = ratings.reduce(function (a, b) { return a + b; }, 0);
       entries.push({
         tab: tab,
         item: item,
-        rating: state.ratings[k] || 0,
-        verdict: tab.verdict ? (state.verdicts[k] || null) : null,
+        rating: ratings.length ? sum / ratings.length : 0,
+        ratingCount: ratings.length,
+        ratingSum: sum,
+        tirant: tirant,
+        simpa: simpa,
         order: entries.length
       });
     });
@@ -724,8 +875,8 @@ function renderStats() {
   }
 
   var entries = allEntries();
-  var rated = entries.filter(function (e) { return e.rating > 0; });
-  var sum = rated.reduce(function (s, e) { return s + e.rating; }, 0);
+  var totalNotes = entries.reduce(function (s, e) { return s + e.ratingCount; }, 0);
+  var sum = entries.reduce(function (s, e) { return s + e.ratingSum; }, 0);
 
   var wrap = el('div', 'stats-open');
 
@@ -735,8 +886,8 @@ function renderStats() {
   var grid = el('div', 'summary-grid');
   var avgBox = el('div', 'summary-box');
   var avgBig = el('div', 'big avg');
-  if (rated.length) {
-    avgBig.appendChild(document.createTextNode(fmtAvg(sum, rated.length)));
+  if (totalNotes) {
+    avgBig.appendChild(document.createTextNode(fmtAvg(sum, totalNotes)));
     avgBig.appendChild(el('span', 'small', ' / 5'));
   } else {
     avgBig.textContent = '—';
@@ -746,10 +897,9 @@ function renderStats() {
   grid.appendChild(avgBox);
   var countBox = el('div', 'summary-box');
   var countBig = el('div', 'big count');
-  countBig.appendChild(document.createTextNode(String(rated.length)));
-  countBig.appendChild(el('span', 'small', ' / ' + entries.length));
+  countBig.appendChild(document.createTextNode(String(totalNotes)));
   countBox.appendChild(countBig);
-  countBox.appendChild(el('div', 'label', 'Entrées notées'));
+  countBox.appendChild(el('div', 'label', 'Notes au total'));
   grid.appendChild(countBox);
   summary.appendChild(grid);
   wrap.appendChild(summary);
@@ -765,8 +915,8 @@ function renderStats() {
   TABS.forEach(function (tab) {
     if (!tab.items) return; /* Statistique exclue */
     var catEntries = entries.filter(function (e) { return e.tab === tab; });
-    var catRated = catEntries.filter(function (e) { return e.rating > 0; });
-    var catSum = catRated.reduce(function (s, e) { return s + e.rating; }, 0);
+    var catNotes = catEntries.reduce(function (s, e) { return s + e.ratingCount; }, 0);
+    var catSum = catEntries.reduce(function (s, e) { return s + e.ratingSum; }, 0);
 
     var cardEl = el('section', 'ranking-card category-card');
     var style = CAT_STYLE[tab.id];
@@ -780,8 +930,8 @@ function renderStats() {
     var catGrid = el('div', 'summary-grid');
     var catAvgBox = el('div', 'summary-box');
     var catAvgBig = el('div', 'big avg');
-    if (catRated.length) {
-      catAvgBig.appendChild(document.createTextNode(fmtAvg(catSum, catRated.length)));
+    if (catNotes) {
+      catAvgBig.appendChild(document.createTextNode(fmtAvg(catSum, catNotes)));
       catAvgBig.appendChild(el('span', 'small', ' / 5'));
     } else {
       catAvgBig.textContent = '—';
@@ -791,10 +941,9 @@ function renderStats() {
     catGrid.appendChild(catAvgBox);
     var catCountBox = el('div', 'summary-box');
     var catCountBig = el('div', 'big count');
-    catCountBig.appendChild(document.createTextNode(String(catRated.length)));
-    catCountBig.appendChild(el('span', 'small', ' / ' + catEntries.length));
+    catCountBig.appendChild(document.createTextNode(String(catNotes)));
     catCountBox.appendChild(catCountBig);
-    catCountBox.appendChild(el('div', 'label', 'Entrées notées'));
+    catCountBox.appendChild(el('div', 'label', 'Notes au total'));
     catGrid.appendChild(catCountBox);
     cardEl.appendChild(catGrid);
 
@@ -805,9 +954,9 @@ function renderStats() {
     }
 
     if (tab.verdict) {
-      var tirant = catEntries.filter(function (e) { return e.verdict === 'Tirant'; }).length;
-      var simpa = catEntries.filter(function (e) { return e.verdict === 'Simpa'; }).length;
-      var unjudged = catEntries.length - tirant - simpa;
+      var tirant = catEntries.reduce(function (s, e) { return s + e.tirant; }, 0);
+      var simpa = catEntries.reduce(function (s, e) { return s + e.simpa; }, 0);
+      var unjudged = catEntries.filter(function (e) { return e.tirant + e.simpa === 0; }).length;
       cardEl.appendChild(el('h3', '', 'Tirant ou Simpa'));
       var verdictGrid = el('div', 'verdict-grid');
       [['Tirant', tirant], ['Simpa', simpa]].forEach(function (pair) {
@@ -845,9 +994,11 @@ function renderStats() {
       var name = el('div', 'rank-name', entry.item.title);
       name.style.setProperty('--entry', entry.item.color);
       middle.appendChild(name);
-      if (entry.verdict) {
+      if (entry.tirant || entry.simpa) {
         var cat = el('div', 'rank-cat');
-        cat.appendChild(el('span', 'v-' + entry.verdict.toLowerCase(), entry.verdict));
+        if (entry.tirant) cat.appendChild(el('span', 'v-tirant', 'Tirant ' + entry.tirant));
+        if (entry.tirant && entry.simpa) cat.appendChild(document.createTextNode(' · '));
+        if (entry.simpa) cat.appendChild(el('span', 'v-simpa', 'Simpa ' + entry.simpa));
         middle.appendChild(cat);
       }
       row.appendChild(middle);
@@ -855,11 +1006,14 @@ function renderStats() {
       var right = el('div', 'rank-right');
       if (entry.rating > 0) {
         var starsLine = el('div', 'rank-stars');
+        var rounded = Math.round(entry.rating);
         for (var i = 1; i <= 5; i++) {
-          starsLine.appendChild(el('span', i <= entry.rating ? 'on' : 'off', i <= entry.rating ? '★' : '☆'));
+          starsLine.appendChild(el('span', i <= rounded ? 'on' : 'off', i <= rounded ? '★' : '☆'));
         }
         right.appendChild(starsLine);
-        right.appendChild(el('div', 'rank-score', entry.rating + ' / 5'));
+        right.appendChild(el('div', 'rank-score',
+          fmtAvg(entry.ratingSum, entry.ratingCount) + ' / 5 · ' +
+          entry.ratingCount + (entry.ratingCount > 1 ? ' notes' : ' note')));
       } else {
         right.appendChild(el('div', 'rank-unrated', 'Pas encore noté'));
       }
@@ -955,6 +1109,7 @@ window.addEventListener('resize', updateScrollbar);
 renderTabs();
 render();
 updateScrollbar();
+loadServerVotes();
 </script>
 </body>
 </html>
