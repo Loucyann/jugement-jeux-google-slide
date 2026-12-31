@@ -137,6 +137,12 @@
   }
   .stars button.on { color: #fbbf24; }
   .stars button:active { transform: scale(1.25); }
+  @keyframes starPulse {
+    0% { transform: scale(1); }
+    40% { transform: scale(1.45); }
+    100% { transform: scale(1); }
+  }
+  .card.star-pulse .stars button.on { animation: starPulse .55s ease; }
   .status {
     font-size: 14px;
     color: var(--dim);
@@ -712,11 +718,29 @@ function renderTabs() {
 }
 
 var lastClickedKey = null;
+try { lastClickedKey = sessionStorage.getItem('jugement-last-clicked') || null; } catch (e) {}
+function rememberClicked(k) {
+  lastClickedKey = k;
+  try { sessionStorage.setItem('jugement-last-clicked', k); } catch (e) {}
+}
+/* Capture : tout appui sur une carte (étoile, verdict ou carte) est mémorisé,
+   même si le rendu recrée la carte juste après le clic. */
+document.addEventListener('pointerdown', function (ev) {
+  var node = ev.target;
+  while (node && node !== document) {
+    if (node.classList && node.classList.contains('card') && node.getAttribute('data-key')) {
+      rememberClicked(node.getAttribute('data-key'));
+      return;
+    }
+    node = node.parentNode;
+  }
+}, true);
 
 function card(tab, item) {
   var k = key(tab.id, item.title);
   var section = el('section', 'card');
-  section.addEventListener('click', function () { lastClickedKey = k; });
+  section.setAttribute('data-key', k);
+  section.addEventListener('click', function () { rememberClicked(k); });
   section.style.setProperty('--entry', item.color);
   section.style.setProperty('--halo', item.halo);
   section.appendChild(el('h2', '', item.title));
@@ -1120,27 +1144,37 @@ window.addEventListener('scroll', updateScrollbar, { passive: true });
 window.addEventListener('resize', updateScrollbar);
 
 /* ---------- Séquence clavier ---------- */
-var keySequence = '';
+var keyBuffer = '';
 document.addEventListener('keydown', function (ev) {
   if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
   var target = ev.target;
   if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' ||
       target.tagName === 'SELECT' || target.isContentEditable)) return;
-  if (!ev.key || ev.key.length !== 1) { keySequence = ''; return; }
-  var letter = ev.key.toLowerCase();
-  var word = 'peak';
-  keySequence += letter;
-  if (word.indexOf(keySequence) !== 0) {
-    keySequence = letter === word.charAt(0) ? letter : '';
-    return;
-  }
-  if (keySequence === word) {
-    keySequence = '';
-    if (!lastClickedKey) return;
-    state.ratings[lastClickedKey] = 6;
-    saveState();
-    syncVote(lastClickedKey);
-    render();
+  if (!ev.key || ev.key.length !== 1) return; /* Shift, flèches… : on ignore, sans casser la séquence */
+  var letter = ev.key.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (!/^[a-z]$/.test(letter)) { keyBuffer = ''; return; }
+  keyBuffer = (keyBuffer + letter).slice(-4);
+  if (keyBuffer !== 'peak') return;
+  keyBuffer = '';
+  if (!lastClickedKey) return;
+  var known = false;
+  TABS.forEach(function (tab) {
+    if (!tab.items) return;
+    tab.items.forEach(function (item) { if (key(tab.id, item.title) === lastClickedKey) known = true; });
+  });
+  if (!known) return;
+  var targetKey = lastClickedKey;
+  state.ratings[targetKey] = 6;
+  saveState();
+  syncVote(targetKey);
+  render();
+  /* Petit retour visuel discret : les étoiles de la carte pulsent une fois. */
+  var cards = document.querySelectorAll('.card[data-key]');
+  for (var i = 0; i < cards.length; i++) {
+    if (cards[i].getAttribute('data-key') === targetKey) {
+      cards[i].classList.add('star-pulse');
+      break;
+    }
   }
 });
 
