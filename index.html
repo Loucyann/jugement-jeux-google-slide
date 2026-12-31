@@ -45,6 +45,33 @@
   @media (min-width: 760px) {
     .container { padding-right: 16px; }
   }
+  nav.board-switch {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-bottom: 24px;
+  }
+  nav.board-switch button {
+    border-radius: 9999px;
+    padding: 6px 14px;
+    font-size: 15px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    font-family: inherit;
+    background: var(--surface);
+    color: var(--dim);
+    border: 2px solid var(--border);
+  }
+  nav.board-switch button:active { transform: scale(.95); }
+  nav.board-switch button.active {
+    background: var(--accent);
+    color: var(--on-accent);
+    border: none;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
   header { text-align: center; }
   header h1 {
     font-family: 'Archivo Black', system-ui, sans-serif;
@@ -513,8 +540,9 @@
 </head>
 <body>
 <div class="container">
+  <nav class="board-switch" id="boardSwitch" aria-label="Choisir le tableau"></nav>
   <header>
-    <h1>Timéo Falhon</h1>
+    <h1 id="boardTitle">Timéo Falhon</h1>
     <p>Jugement des jeux Google Slide</p>
   </header>
   <nav class="tabs" id="tabs"></nav>
@@ -532,7 +560,7 @@
 'use strict';
 
 /* ---------- Données ---------- */
-var TABS = [
+var TIMEO_TABS = [
   { id: 'jeux', label: 'Jeux', verdict: false, items: [
     { title: 'Isekai - Destination Final', color: '#8b5cf6', halo: 'rgba(139,92,246,.35)' },
     { title: 'Deltarune', color: '#22d3ee', halo: 'rgba(34,211,238,.30)' },
@@ -575,6 +603,30 @@ var TABS = [
   ]},
   { id: 'statistique', label: 'Statistique', verdict: false, items: null }
 ];
+
+/* Deuxième tableau : mêmes onglets, catégories vides sauf Collaboration.
+   Ses entry_id sont préfixés « loucyann:: » pour séparer notes et stats. */
+var LOUCYANN_TABS = [
+  { id: 'jeux', label: 'Jeux', verdict: false, emptyText: 'Aucun jeu pour l\'instant.', items: [] },
+  { id: 'character', label: 'Character', verdict: false, emptyText: 'Aucun personnage pour l\'instant.', items: [] },
+  { id: 'dieux', label: 'Dieux', verdict: true, emptyText: 'Aucun dieu pour l\'instant.', items: [] },
+  { id: 'absolute-god', label: 'Absolute God', verdict: true, emptyText: 'Aucun absolute god pour l\'instant.', items: [] },
+  { id: 'collaboration', label: 'Collaboration', verdict: false, emptyText: 'Aucune collaboration pour l\'instant.', items: [
+    { title: 'First fantasy', color: '#a16207', halo: 'rgba(161,98,7,.35)' }
+  ]},
+  { id: 'statistique', label: 'Statistique', verdict: false, items: null }
+];
+
+var BOARDS = [
+  { id: 'timeo', name: 'Timéo Falhon', prefix: '', tabs: TIMEO_TABS },
+  { id: 'loucyann', name: 'Loucyann Tanguy', prefix: 'loucyann::', tabs: LOUCYANN_TABS }
+];
+/* Ouverture sans #loucyann : tableau Timéo par défaut. */
+var currentBoard = BOARDS[0];
+try {
+  if (window.location.hash === '#loucyann') currentBoard = BOARDS[1];
+} catch (e) {}
+function boardTabs() { return currentBoard.tabs; }
 
 var SECRET_CODE = 'falhon27';
 var STORE_KEY = 'jugement-jeux-google-slide-v1';
@@ -629,7 +681,8 @@ if (!state.verdicts) state.verdicts = {};
 function saveState() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
 }
-function key(tabId, title) { return tabId + '::' + title; }
+function keyFor(board, tabId, title) { return board.prefix + tabId + '::' + title; }
+function key(tabId, title) { return keyFor(currentBoard, tabId, title); }
 
 function votePayload(entryId) {
   return {
@@ -687,10 +740,11 @@ function loadServerVotes() {
       if (row.voter_id === voterId) mine[row.entry_id] = row;
     });
     var toSend = [];
-    TABS.forEach(function (tab) {
+    BOARDS.forEach(function (board) {
+    board.tabs.forEach(function (tab) {
       if (!tab.items) return;
       tab.items.forEach(function (item) {
-        var k = key(tab.id, item.title);
+        var k = keyFor(board, tab.id, item.title);
         var hasLocal = !!state.ratings[k] || !!state.verdicts[k];
         if (dirty.indexOf(k) !== -1) {
           toSend.push(k); /* changement local pas encore envoyé : il gagne */
@@ -703,6 +757,7 @@ function loadServerVotes() {
           toSend.push(k); /* migration douce des anciennes notes locales */
         }
       });
+    });
     });
     saveState();
     if (toSend.length) upsertVotes(toSend);
@@ -725,9 +780,34 @@ var currentTab = 'jeux';
 var app = document.getElementById('app');
 var tabsNav = document.getElementById('tabs');
 
+var boardSwitch = document.getElementById('boardSwitch');
+var boardTitle = document.getElementById('boardTitle');
+function renderBoardSwitch() {
+  boardSwitch.innerHTML = '';
+  boardTitle.textContent = currentBoard.name;
+  BOARDS.forEach(function (board) {
+    var b = el('button', board.id === currentBoard.id ? 'active' : '', board.name);
+    b.onclick = function () {
+      if (board.id === currentBoard.id) return;
+      currentBoard = board;
+      lastClickedKey = null;
+      try { sessionStorage.removeItem('jugement-last-clicked'); } catch (e) {}
+      keyBuffer = '';
+      try {
+        history.replaceState(null, '', board.id === 'loucyann' ? '#loucyann' : window.location.pathname + window.location.search);
+      } catch (e) {}
+      renderBoardSwitch();
+      renderTabs();
+      render();
+      window.scrollTo(0, 0);
+    };
+    boardSwitch.appendChild(b);
+  });
+}
+
 function renderTabs() {
   tabsNav.innerHTML = '';
-  TABS.forEach(function (tab) {
+  boardTabs().forEach(function (tab) {
     var b = el('button', tab.id === currentTab ? 'active' : '', tab.label);
     b.onclick = function () {
       currentTab = tab.id;
@@ -850,7 +930,7 @@ function effectiveVotes() {
   if (serverVotes) {
     serverVotes.forEach(function (row) { byKey[row.voter_id + '|' + row.entry_id] = row; });
   }
-  TABS.forEach(function (tab) {
+  boardTabs().forEach(function (tab) {
     if (!tab.items) return;
     tab.items.forEach(function (item) {
       var k = key(tab.id, item.title);
@@ -864,7 +944,7 @@ function effectiveVotes() {
 function allEntries() {
   var votes = effectiveVotes();
   var entries = [];
-  TABS.forEach(function (tab) {
+  boardTabs().forEach(function (tab) {
     if (!tab.items) return;
     tab.items.forEach(function (item) {
       var k = key(tab.id, item.title);
@@ -976,7 +1056,7 @@ function renderStats() {
     'collaboration': { color: '#a16207', halo: 'rgba(161,98,7,.30)' }
   };
 
-  TABS.forEach(function (tab) {
+  boardTabs().forEach(function (tab) {
     if (!tab.items) return; /* Statistique exclue */
     var catEntries = entries.filter(function (e) { return e.tab === tab; });
     var catNotes = catEntries.reduce(function (s, e) { return s + e.ratingCount; }, 0);
@@ -1012,7 +1092,7 @@ function renderStats() {
     cardEl.appendChild(catGrid);
 
     if (tab.items.length === 0) {
-      cardEl.appendChild(el('p', 'cat-empty', 'Aucun personnage pour l\'instant.'));
+      cardEl.appendChild(el('p', 'cat-empty', tab.emptyText || 'Aucun personnage pour l\'instant.'));
       wrap.appendChild(cardEl);
       return;
     }
@@ -1103,7 +1183,7 @@ function renderStats() {
 function render() {
   app.innerHTML = '';
   var tab = null;
-  TABS.forEach(function (t) { if (t.id === currentTab) tab = t; });
+  boardTabs().forEach(function (t) { if (t.id === currentTab) tab = t; });
   if (!tab) return;
   if (tab.id === 'statistique') {
     renderStats();
@@ -1176,7 +1256,7 @@ var secretInput = document.getElementById('secret-input');
 function applySecret() {
   if (!lastClickedKey) return;
   var known = false;
-  TABS.forEach(function (tab) {
+  boardTabs().forEach(function (tab) {
     if (!tab.items) return;
     tab.items.forEach(function (item) { if (key(tab.id, item.title) === lastClickedKey) known = true; });
   });
@@ -1289,6 +1369,7 @@ document.addEventListener('dblclick', function (ev) {
 }, true);
 
 /* ---------- Démarrage ---------- */
+renderBoardSwitch();
 renderTabs();
 render();
 updateScrollbar();
