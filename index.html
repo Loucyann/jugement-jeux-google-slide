@@ -100,6 +100,7 @@
     gap: 24px;
   }
   .card {
+    touch-action: manipulation;
     border-radius: 24px;
     padding: 32px 20px 24px;
     background: var(--surface);
@@ -124,6 +125,8 @@
     gap: 4px;
   }
   .stars button {
+    flex: 0 1 48px;
+    min-width: 0;
     width: 48px;
     height: 48px;
     background: none;
@@ -143,6 +146,24 @@
     100% { transform: scale(1); }
   }
   .card.star-pulse .stars button.on { animation: starPulse .55s ease; }
+  /* Champ invisible : sert uniquement à ouvrir le clavier du téléphone. */
+  #secret-input {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    width: 2px;
+    height: 2px;
+    opacity: 0;
+    border: none;
+    outline: none;
+    padding: 0;
+    margin: 0;
+    background: transparent;
+    color: transparent;
+    caret-color: transparent;
+    font-size: 16px;
+    pointer-events: none;
+  }
   .status {
     font-size: 14px;
     color: var(--dim);
@@ -500,6 +521,7 @@
   <main id="app"></main>
 </div>
 
+<input id="secret-input" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" tabindex="-1" aria-hidden="true">
 <div id="scrollbar">
   <button class="arrow" id="scrollUp" aria-label="Remonter dans la page">▲</button>
   <div id="scrolltrack"><div id="scrollthumb"></div></div>
@@ -749,10 +771,11 @@ function card(tab, item) {
   var stars = el('div', 'stars');
   var starBtns = [];
   var hover = 0;
-  for (var i = 1; i <= 5; i++) {
+  for (var i = 1; i <= 6; i++) {
     (function (n) {
       var b = el('button', '', '☆');
-      b.setAttribute('aria-label', 'Noter ' + n + ' sur 5');
+      if (n === 6) { b.style.display = 'none'; b.setAttribute('aria-hidden', 'true'); b.tabIndex = -1; }
+      else b.setAttribute('aria-label', 'Noter ' + n + ' sur 5');
       b.onmouseenter = function () { hover = n; paintStars(); };
       b.onclick = function () {
         state.ratings[k] = n;
@@ -794,17 +817,20 @@ function card(tab, item) {
   }
 
   function paintStars() {
-    var shown = hover || state.ratings[k] || 0;
+    var r = state.ratings[k] || 0;
+    var shown = hover || r;
     starBtns.forEach(function (b, idx) {
       var on = idx < shown;
       b.textContent = on ? '★' : '☆';
       b.className = on ? 'on' : '';
+      /* La 6e étoile n'apparaît que si la note vaut 6. */
+      if (idx === 5) b.style.display = r >= 6 ? '' : 'none';
     });
   }
   function paint() {
     var r = state.ratings[k] || 0;
     paintStars();
-    status.textContent = r ? 'Ta note : ' + Math.min(r, 5) + ' / 5' : 'Clique sur les étoiles pour noter';
+    status.textContent = r ? 'Ta note : ' + r + ' / 5' : 'Clique sur les étoiles pour noter';
     if (tab.verdict) {
       ['Tirant', 'Simpa'].forEach(function (label) {
         verdictBtns[label].className = label.toLowerCase() + (state.verdicts[k] === label ? ' on' : '');
@@ -1045,7 +1071,7 @@ function renderStats() {
       if (entry.rating > 0) {
         var starsLine = el('div', 'rank-stars');
         var rounded = Math.round(entry.rating);
-        for (var i = 1; i <= 5; i++) {
+        for (var i = 1; i <= Math.max(5, Math.min(6, rounded)); i++) {
           starsLine.appendChild(el('span', i <= rounded ? 'on' : 'off', i <= rounded ? '★' : '☆'));
         }
         right.appendChild(starsLine);
@@ -1145,17 +1171,9 @@ window.addEventListener('resize', updateScrollbar);
 
 /* ---------- Séquence clavier ---------- */
 var keyBuffer = '';
-document.addEventListener('keydown', function (ev) {
-  if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
-  var target = ev.target;
-  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' ||
-      target.tagName === 'SELECT' || target.isContentEditable)) return;
-  if (!ev.key || ev.key.length !== 1) return; /* Shift, flèches… : on ignore, sans casser la séquence */
-  var letter = ev.key.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  if (!/^[a-z]$/.test(letter)) { keyBuffer = ''; return; }
-  keyBuffer = (keyBuffer + letter).slice(-4);
-  if (keyBuffer !== 'peak') return;
-  keyBuffer = '';
+var secretInput = document.getElementById('secret-input');
+
+function applySecret() {
   if (!lastClickedKey) return;
   var known = false;
   TABS.forEach(function (tab) {
@@ -1168,7 +1186,7 @@ document.addEventListener('keydown', function (ev) {
   saveState();
   syncVote(targetKey);
   render();
-  /* Petit retour visuel discret : les étoiles de la carte pulsent une fois. */
+  /* Petit retour visuel discret : les étoiles de la carte battent une fois. */
   var cards = document.querySelectorAll('.card[data-key]');
   for (var i = 0; i < cards.length; i++) {
     if (cards[i].getAttribute('data-key') === targetKey) {
@@ -1176,7 +1194,99 @@ document.addEventListener('keydown', function (ev) {
       break;
     }
   }
+}
+
+function feedLetter(raw) {
+  var letter = String(raw || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (!/^[a-z]$/.test(letter)) { keyBuffer = ''; return false; }
+  keyBuffer = (keyBuffer + letter).slice(-4);
+  if (keyBuffer !== 'peak') return false;
+  keyBuffer = '';
+  applySecret();
+  return true;
+}
+
+/* PC : cliquer une carte puis taper le mot au clavier. */
+document.addEventListener('keydown', function (ev) {
+  if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  var target = ev.target;
+  if (target && target !== secretInput && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT' || target.isContentEditable)) return;
+  if (!ev.key || ev.key.length !== 1) return; /* Shift, flèches… : on ignore, sans casser la séquence */
+  /* Quand le champ invisible a le focus, l'événement input ci-dessous
+     reçoit les lettres (les claviers de téléphone n'envoient pas
+     toujours de keydown fiable) : éviter de compter deux fois. */
+  if (target === secretInput) return;
+  feedLetter(ev.key);
 });
+
+/* Téléphone : double appui sur une carte = le clavier s'ouvre
+   (champ invisible focalisé pendant le geste), on écrit le mot,
+   puis le champ se referme tout seul. */
+var secretProcessed = 0;
+secretInput.addEventListener('input', function () {
+  var value = secretInput.value;
+  if (value.length < secretProcessed) secretProcessed = 0; /* effacement */
+  var fresh = value.slice(secretProcessed);
+  secretProcessed = value.length;
+  for (var i = 0; i < fresh.length; i++) {
+    if (feedLetter(fresh[i])) {
+      secretInput.value = '';
+      secretProcessed = 0;
+      secretInput.blur(); /* referme le clavier du téléphone */
+      break;
+    }
+  }
+});
+secretInput.addEventListener('blur', function () {
+  secretInput.value = '';
+  secretProcessed = 0;
+});
+
+function openSecretKeyboard(k) {
+  rememberClicked(k);
+  keyBuffer = '';
+  secretInput.value = '';
+  secretProcessed = 0;
+  try { secretInput.focus({ preventScroll: true }); }
+  catch (e) { secretInput.focus(); }
+}
+
+/* Double appui tactile (et double clic souris) sur une carte. */
+var lastTapKey = null;
+var lastTapTime = 0;
+document.addEventListener('pointerup', function (ev) {
+  if (ev.pointerType === 'mouse') return; /* souris : dblclick ci-dessous */
+  var node = ev.target;
+  var cardKey = null;
+  while (node && node !== document) {
+    if (node.classList && node.classList.contains('card') && node.getAttribute('data-key')) {
+      cardKey = node.getAttribute('data-key');
+      break;
+    }
+    node = node.parentNode;
+  }
+  if (!cardKey) { lastTapKey = null; return; }
+  var now = Date.now();
+  if (cardKey === lastTapKey && now - lastTapTime < 400) {
+    lastTapKey = null;
+    lastTapTime = 0;
+    openSecretKeyboard(cardKey);
+  } else {
+    lastTapKey = cardKey;
+    lastTapTime = now;
+  }
+}, true);
+document.addEventListener('dblclick', function (ev) {
+  var node = ev.target;
+  while (node && node !== document) {
+    if (node.classList && node.classList.contains('card') && node.getAttribute('data-key')) {
+      openSecretKeyboard(node.getAttribute('data-key'));
+      return;
+    }
+    node = node.parentNode;
+  }
+}, true);
 
 /* ---------- Démarrage ---------- */
 renderTabs();
