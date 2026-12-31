@@ -516,7 +516,10 @@ var TABS = [
     { title: 'Fifa Larp', color: '#22c55e', halo: 'rgba(34,197,94,.32)' },
     { title: 'Steel Ball Run - Premier course', color: '#eab308', halo: 'rgba(234,179,8,.32)' }
   ]},
-  { id: 'character', label: 'Character', verdict: false, items: [] },
+  { id: 'character', label: 'Character', verdict: false, items: [
+    { title: 'Rem - Isekai Destination-Final', color: '#0284c7', halo: 'rgba(2,132,199,.32)' },
+    { title: 'LT - Isekai Destination-Final', color: '#15803d', halo: 'rgba(21,128,61,.32)' }
+  ]},
   { id: 'dieux', label: 'Dieux', verdict: true, items: [
     { title: 'Dieux des faux', color: '#64748b', halo: 'rgba(100,116,139,.35)' },
     { title: 'Dieux démon', color: '#991b1b', halo: 'rgba(153,27,27,.35)' },
@@ -891,7 +894,7 @@ function render() {
     tab.items.forEach(function (item) { cards.appendChild(card(tab, item)); });
     app.appendChild(cards);
   }
-  /* Character : vide, aucun texte */
+  /* Onglet sans entrée : aucun texte */
   requestAnimationFrame(updateScrollbar);
 }
 
