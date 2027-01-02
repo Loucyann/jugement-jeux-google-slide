@@ -961,7 +961,7 @@ function card(tab, item) {
   section.style.setProperty('--entry', item.color);
   section.style.setProperty('--halo', item.halo);
   var heading = el('h2', '', item.title);
-  if (currentBoard.id === 'timeo' && (tab.id === 'dieux' || tab.id === 'character' || tab.id === 'absolute-god')) {
+  if (currentBoard.id === 'timeo' && (tab.id === 'dieux' || tab.id === 'absolute-god')) {
     heading.appendChild(el('span', 'dead-badge', 'mort'));
   } else if (currentBoard.id === 'timeo' && tab.id === 'jeux') {
     heading.appendChild(el('span', 'dead-badge', 'Fini'));
