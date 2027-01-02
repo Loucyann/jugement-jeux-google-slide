@@ -91,16 +91,30 @@
   .sub-board {
     margin-top: 14px;
     display: flex;
+    flex-wrap: wrap;
     justify-content: center;
+    gap: 8px;
   }
   .sub-board[hidden] { display: none; }
-  .sub-board span {
+  .sub-board button {
     border-radius: 9999px;
     padding: 5px 14px;
     font-size: 14px;
     font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    font-family: inherit;
+    background: var(--surface);
+    color: var(--dim);
+    border: 2px solid var(--border);
+  }
+  .sub-board button:active { transform: scale(.95); }
+  .sub-board button.active {
     background: var(--accent);
     color: var(--on-accent);
+    border: none;
+    padding-top: 7px;
+    padding-bottom: 7px;
   }
   .dead-badge {
     display: inline-block;
@@ -631,7 +645,7 @@
   <nav class="board-switch" id="boardSwitch" aria-label="Choisir le tableau"></nav>
   <header>
     <h1 id="boardTitle">Timéo Falhon Reboot</h1>
-    <div class="sub-board" id="boardSub" aria-label="Sous-catégorie"><span>Timéo Falhon</span></div>
+    <div class="sub-board" id="boardSub" aria-label="Sous-catégorie"><button class="active">Timéo Falhon</button><button>Reboot</button></div>
     <p>Jugement des jeux Google Slide</p>
   </header>
   <nav class="tabs" id="tabs"></nav>
@@ -693,7 +707,8 @@ var TIMEO_TABS = [
     { title: 'Lord EXO (banni) - dieux des atome et de l\'orgueil', color: '#9333ea', halo: 'rgba(147,51,234,.35)' }
   ]},
   { id: 'collaboration', label: 'Collaboration', verdict: false, items: [
-    { title: 'First fantasy', color: '#a16207', halo: 'rgba(161,98,7,.35)' }
+    { title: 'First fantasy', color: '#a16207', halo: 'rgba(161,98,7,.35)' },
+    { title: 'jujutsu kaisen', color: '#1e40af', halo: 'rgba(30,64,175,.35)' }
   ]},
   { id: 'statistique', label: 'Statistique', verdict: false, items: null }
 ];
@@ -716,19 +731,35 @@ var LOUCYANN_TABS = [
     { title: 'LT Smasheur', color: '#be123c', halo: 'rgba(190,18,60,.35)' }
   ]},
   { id: 'collaboration', label: 'Collaboration', verdict: false, emptyText: 'Aucune collaboration pour l\'instant.', items: [
-    { title: 'First fantasy', color: '#a16207', halo: 'rgba(161,98,7,.35)' }
+    { title: 'First fantasy', color: '#a16207', halo: 'rgba(161,98,7,.35)' },
+    { title: 'jujutsu kaisen', color: '#1e40af', halo: 'rgba(30,64,175,.35)' }
+  ]},
+  { id: 'statistique', label: 'Statistique', verdict: false, items: null }
+];
+
+/* Sous-catégorie « Reboot » de Timéo Falhon Reboot : mêmes onglets, tout vide
+   sauf Collaboration. Ses entry_id sont préfixés « reboot:: ». */
+var REBOOT_TABS = [
+  { id: 'jeux', label: 'Jeux', verdict: false, emptyText: 'Aucun jeu pour l\'instant.', items: [] },
+  { id: 'character', label: 'Character', verdict: false, emptyText: 'Aucun personnage pour l\'instant.', items: [] },
+  { id: 'dieux', label: 'Dieux', verdict: true, emptyText: 'Aucun dieu pour l\'instant.', items: [] },
+  { id: 'absolute-god', label: 'Absolute God', verdict: true, emptyText: 'Aucun absolute god pour l\'instant.', items: [] },
+  { id: 'collaboration', label: 'Collaboration', verdict: false, emptyText: 'Aucune collaboration pour l\'instant.', items: [
+    { title: 'jujutsu kaisen', color: '#1e40af', halo: 'rgba(30,64,175,.35)' }
   ]},
   { id: 'statistique', label: 'Statistique', verdict: false, items: null }
 ];
 
 var BOARDS = [
-  { id: 'timeo', name: 'Timéo Falhon Reboot', subName: 'Timéo Falhon', prefix: '', tabs: TIMEO_TABS },
-  { id: 'loucyann', name: 'Loucyann Tanguy', prefix: 'loucyann::', tabs: LOUCYANN_TABS }
+  { id: 'timeo', mainId: 'timeo-reboot', mainName: 'Timéo Falhon Reboot', name: 'Timéo Falhon Reboot', subName: 'Timéo Falhon', prefix: '', tabs: TIMEO_TABS },
+  { id: 'reboot', mainId: 'timeo-reboot', mainName: 'Timéo Falhon Reboot', name: 'Timéo Falhon Reboot', subName: 'Reboot', prefix: 'reboot::', tabs: REBOOT_TABS },
+  { id: 'loucyann', mainId: 'loucyann', mainName: 'Loucyann Tanguy', name: 'Loucyann Tanguy', prefix: 'loucyann::', tabs: LOUCYANN_TABS }
 ];
-/* Ouverture sans #loucyann : tableau Timéo par défaut. */
+/* Ouverture sans hash : sous-catégorie Timéo Falhon par défaut. */
 var currentBoard = BOARDS[0];
 try {
-  if (window.location.hash === '#loucyann') currentBoard = BOARDS[1];
+  if (window.location.hash === '#loucyann') currentBoard = BOARDS[2];
+  else if (window.location.hash === '#reboot') currentBoard = BOARDS[1];
 } catch (e) {}
 function boardTabs() { return currentBoard.tabs; }
 
@@ -887,32 +918,49 @@ var tabsNav = document.getElementById('tabs');
 var boardSwitch = document.getElementById('boardSwitch');
 var boardTitle = document.getElementById('boardTitle');
 var boardSub = document.getElementById('boardSub');
+function switchBoard(board) {
+  if (board.id === currentBoard.id) return;
+  currentBoard = board;
+  lastClickedKey = null;
+  try { sessionStorage.removeItem('jugement-last-clicked'); } catch (e) {}
+  keyBuffer = '';
+  try {
+    var hash = board.id === 'loucyann' ? '#loucyann' : (board.id === 'reboot' ? '#reboot' : '');
+    history.replaceState(null, '', hash || window.location.pathname + window.location.search);
+  } catch (e) {}
+  renderBoardSwitch();
+  renderTabs();
+  render();
+  window.scrollTo(0, 0);
+}
 function renderBoardSwitch() {
   boardSwitch.innerHTML = '';
-  boardTitle.textContent = currentBoard.name;
-  if (currentBoard.subName) {
+  boardTitle.textContent = currentBoard.mainName || currentBoard.name;
+  /* Sous-catégories : seulement sous la catégorie principale Timéo Falhon Reboot. */
+  var subBoards = BOARDS.filter(function (board) {
+    return board.mainId === 'timeo-reboot' && currentBoard.mainId === 'timeo-reboot';
+  });
+  if (subBoards.length) {
     boardSub.hidden = false;
     boardSub.innerHTML = '';
-    boardSub.appendChild(el('span', '', currentBoard.subName));
+    subBoards.forEach(function (board) {
+      var sb = el('button', board.id === currentBoard.id ? 'active' : '', board.subName);
+      sb.onclick = function () { switchBoard(board); };
+      boardSub.appendChild(sb);
+    });
   } else {
     boardSub.hidden = true;
     boardSub.innerHTML = '';
   }
+  /* Catégories principales, sans doublon pour les sous-catégories. */
+  var seenMain = {};
   BOARDS.forEach(function (board) {
-    var b = el('button', board.id === currentBoard.id ? 'active' : '', board.name);
+    if (seenMain[board.mainId]) return;
+    seenMain[board.mainId] = true;
+    var b = el('button', board.mainId === currentBoard.mainId ? 'active' : '', board.mainName || board.name);
     b.onclick = function () {
-      if (board.id === currentBoard.id) return;
-      currentBoard = board;
-      lastClickedKey = null;
-      try { sessionStorage.removeItem('jugement-last-clicked'); } catch (e) {}
-      keyBuffer = '';
-      try {
-        history.replaceState(null, '', board.id === 'loucyann' ? '#loucyann' : window.location.pathname + window.location.search);
-      } catch (e) {}
-      renderBoardSwitch();
-      renderTabs();
-      render();
-      window.scrollTo(0, 0);
+      if (board.mainId === currentBoard.mainId) return;
+      switchBoard(board);
     };
     boardSwitch.appendChild(b);
   });
