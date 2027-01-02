@@ -88,6 +88,35 @@
     color: var(--dim);
     margin-top: 12px;
   }
+  .sub-board {
+    margin-top: 14px;
+    display: flex;
+    justify-content: center;
+  }
+  .sub-board[hidden] { display: none; }
+  .sub-board span {
+    border-radius: 9999px;
+    padding: 5px 14px;
+    font-size: 14px;
+    font-weight: 700;
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .dead-badge {
+    display: inline-block;
+    vertical-align: middle;
+    margin-left: 10px;
+    padding: 3px 10px;
+    border-radius: 9999px;
+    border: 2px solid var(--border);
+    background: var(--bg);
+    color: var(--dim);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.4;
+    white-space: nowrap;
+  }
 
   nav.tabs {
     margin-top: 32px;
@@ -601,7 +630,8 @@
 <div class="container">
   <nav class="board-switch" id="boardSwitch" aria-label="Choisir le tableau"></nav>
   <header>
-    <h1 id="boardTitle">Timéo Falhon</h1>
+    <h1 id="boardTitle">Timéo Falhon Reboot</h1>
+    <div class="sub-board" id="boardSub" aria-label="Sous-catégorie"><span>Timéo Falhon</span></div>
     <p>Jugement des jeux Google Slide</p>
   </header>
   <nav class="tabs" id="tabs"></nav>
@@ -694,7 +724,7 @@ var LOUCYANN_TABS = [
 ];
 
 var BOARDS = [
-  { id: 'timeo', name: 'Timéo Falhon', prefix: '', tabs: TIMEO_TABS },
+  { id: 'timeo', name: 'Timéo Falhon Reboot', subName: 'Timéo Falhon', prefix: '', tabs: TIMEO_TABS },
   { id: 'loucyann', name: 'Loucyann Tanguy', prefix: 'loucyann::', tabs: LOUCYANN_TABS }
 ];
 /* Ouverture sans #loucyann : tableau Timéo par défaut. */
@@ -858,9 +888,18 @@ var tabsNav = document.getElementById('tabs');
 
 var boardSwitch = document.getElementById('boardSwitch');
 var boardTitle = document.getElementById('boardTitle');
+var boardSub = document.getElementById('boardSub');
 function renderBoardSwitch() {
   boardSwitch.innerHTML = '';
   boardTitle.textContent = currentBoard.name;
+  if (currentBoard.subName) {
+    boardSub.hidden = false;
+    boardSub.innerHTML = '';
+    boardSub.appendChild(el('span', '', currentBoard.subName));
+  } else {
+    boardSub.hidden = true;
+    boardSub.innerHTML = '';
+  }
   BOARDS.forEach(function (board) {
     var b = el('button', board.id === currentBoard.id ? 'active' : '', board.name);
     b.onclick = function () {
@@ -923,7 +962,11 @@ function card(tab, item) {
   section.addEventListener('click', function () { rememberClicked(k); });
   section.style.setProperty('--entry', item.color);
   section.style.setProperty('--halo', item.halo);
-  section.appendChild(el('h2', '', item.title));
+  var heading = el('h2', '', item.title);
+  if (currentBoard.id === 'timeo' && (tab.id === 'dieux' || tab.id === 'character')) {
+    heading.appendChild(el('span', 'dead-badge', 'mort'));
+  }
+  section.appendChild(heading);
 
   var rating = el('div', 'rating');
   var stars = el('div', 'stars');
